@@ -149,7 +149,7 @@ def main():
     at = lambda h, m: datetime.combine(today, time(h, m), IST)
     # ek job lagbhag 3h15m chalti hai, taaki dono jobs milkar poora din cover karein
     end = min(at(15, 5), max(start, at(9, 15)) + timedelta(minutes=195))
-    sent, ever_fresh = set(), False
+    sent, ever_fresh, errors = set(), False, 0
     while datetime.now(IST) < end:
         now = datetime.now(IST)
         if now >= at(9, 31):
@@ -162,6 +162,7 @@ def main():
                     sent.update((s, r["side"]) for s, r in new)
                 ever_fresh = ever_fresh or scanned > 0
             except Exception as e:
+                errors += 1
                 print("Scan error:", e, flush=True)
             if not ever_fresh and now >= at(10, 15):
                 sys.exit("Aaj fresh data nahi mila (holiday ya data problem)")
@@ -169,6 +170,8 @@ def main():
         now = datetime.now(IST)
         nxt = now.replace(second=0, microsecond=0) + timedelta(minutes=15 - (now.minute - 1) % 15)
         clock.sleep((nxt - now).total_seconds())
+    if errors:    # run ko fail dikhao, taaki GitHub aapko email kare
+        sys.exit(f"{errors} scan/email error hue")
 
 
 if __name__ == "__main__":
