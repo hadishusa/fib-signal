@@ -1,6 +1,7 @@
-"""Nifty 50 Fibonacci retracement scanner (daily candles) with email alerts."""
+"""Nifty 50 Fibonacci retracement scanner (15-minute candles, intraday) with email alerts."""
 import io, os, smtplib, sys
-from datetime import datetime, time
+import time as clock
+from datetime import datetime, time, timedelta
 from email.message import EmailMessage
 from zoneinfo import ZoneInfo
 
@@ -10,9 +11,9 @@ import yfinance as yf
 
 FIB_LEVEL = 0.615   # aapka level; standard golden ratio 0.618 hai
 STOP_LEVEL = 0.786
-TOLERANCE = 0.01    # level ke 1% aas-paas
-LOOKBACK = 120      # trading days
-MIN_SWING = 0.10    # kam se kam 10% ka move
+TOLERANCE = 0.002   # level ke 0.2% aas-paas
+LOOKBACK = 75       # 15m candles (lagbhag 3 din)
+MIN_SWING = 0.015   # kam se kam 1.5% ka move
 IST = ZoneInfo("Asia/Kolkata")
 
 FALLBACK = """ADANIENT ADANIPORTS APOLLOHOSP ASIANPAINT AXISBANK BAJAJ-AUTO BAJFINANCE
@@ -86,44 +87,81 @@ def send_email(subject, body):
         s.send_message(msg)
 
 
-def main():
-    test = os.environ.get("TEST_MODE") == "true"
-    now = datetime.now(IST)
-    syms = symbols()
-    data = yf.download([s + ".NS" for s in syms], period="1y", interval="1d",
+def scan(syms, test):
+    """Aakhri poori 15m candle par signals. Returns (scanned, signals)."""
+    data = yf.download([s + ".NS" for s in syms], period="10d", interval="15m",
                        group_by="ticker", auto_adjust=True, progress=False)
-    signals, scanned = [], 0
+    now = datetime.now(IST)
+    found, scanned = [], 0
     for s in syms:
         try:
             df = data[s + ".NS"][["Open", "High", "Low", "Close"]].dropna()
-            if now.time() < time(15, 45):          # aaj ki adhoori candle hatao
-                df = df[df.index.date < now.date()]
-            elif not test and df.index[-1].date() != now.date():
-                continue                           # holiday / purana data
+            df.index = df.index.tz_convert(IST)
+            df = df[df.index + timedelta(minutes=15) <= now]     # adhoori candle hatao
             if df.empty:
+                continue
+            closed = df.index[-1] + timedelta(minutes=15)
+            if not test and now - closed > timedelta(minutes=14):  # purana data
                 continue
             scanned += 1
             r = analyse(df)
             if r:
-                signals.append((s, r))
+                r["candle"] = closed
+                found.append((s, r))
         except Exception as e:
             print(s, "skip:", e)
+    return scanned, found
 
-    print(f"Scanned {scanned}/{len(syms)}, signals: {len(signals)}")
-    if scanned == 0:
-        if not data.dropna(how="all").empty and not test:
-            print("Aaj ka data nahi (holiday ho sakta hai).")
-            return
-        sys.exit("Data download fail hua")
 
-    lines = [f"{r['side']} {s}\n  Price: {r['price']:.2f} | Fib level: {r['level']:.2f}\n"
+def alert(signals, scanned):
+    now = datetime.now(IST)
+    lines = [f"{r['side']} {s}  (candle {r['candle']:%H:%M})\n"
+             f"  Price: {r['price']:.2f} | Fib level: {r['level']:.2f}\n"
              f"  Stoploss: {r['stop']:.2f} | Target: {r['target']:.2f} | R:R 1:{r['rr']:.1f}\n"
              for s, r in sorted(signals, key=lambda x: -x[1]["rr"])]
-    body = "\n".join(lines) or "Aaj koi setup nahi mila."
-    body += f"\n\nScanned: {scanned} stocks. Sirf jankari ke liye, financial advice nahi."
-    if signals or test:
-        send_email(f"Fib signals {now:%d-%b}: {len(signals)}", body)
-        print("Email bhej diya.")
+    body = "\n".join(lines) or "Abhi koi setup nahi mila."
+    body += f"\n\nScanned: {scanned} stocks, 15m. Data late ho sakta hai, price check karein. Financial advice nahi."
+    send_email(f"Intraday Fib {now:%d-%b %H:%M}: {len(signals)} signal", body)
+    print("Email bhej diya.")
+
+
+def main():
+    syms = symbols()
+    if os.environ.get("TEST_MODE") == "true":
+        scanned, found = scan(syms, True)
+        print(f"Scanned {scanned}/{len(syms)}, signals: {len(found)}")
+        if not scanned:
+            sys.exit("Data download fail hua")
+        alert(found, scanned)
+        return
+
+    start = datetime.now(IST)
+    today = start.date()
+    if start.weekday() >= 5:
+        return
+    at = lambda h, m: datetime.combine(today, time(h, m), IST)
+    # ek job lagbhag 3h15m chalti hai, taaki dono jobs milkar poora din cover karein
+    end = min(at(15, 5), max(start, at(9, 15)) + timedelta(minutes=195))
+    sent, ever_fresh = set(), False
+    while datetime.now(IST) < end:
+        now = datetime.now(IST)
+        if now >= at(9, 31):
+            try:
+                scanned, found = scan(syms, False)
+                new = [(s, r) for s, r in found if (s, r["side"]) not in sent]
+                print(f"{now:%H:%M} scanned {scanned}, naye signals: {len(new)}", flush=True)
+                if new:
+                    alert(new, scanned)
+                    sent.update((s, r["side"]) for s, r in new)
+                ever_fresh = ever_fresh or scanned > 0
+            except Exception as e:
+                print("Scan error:", e, flush=True)
+            if not ever_fresh and now >= at(10, 15):
+                sys.exit("Aaj fresh data nahi mila (holiday ya data problem)")
+        # agli candle close hone ke 1 minute baad
+        now = datetime.now(IST)
+        nxt = now.replace(second=0, microsecond=0) + timedelta(minutes=15 - (now.minute - 1) % 15)
+        clock.sleep((nxt - now).total_seconds())
 
 
 if __name__ == "__main__":

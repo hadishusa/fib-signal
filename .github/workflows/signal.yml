@@ -1,16 +1,21 @@
 name: fib-signals
 on:
   schedule:
-    - cron: "30 11 * * 1-5"   # 5:00 PM IST, Mon-Fri
+    - cron: "0 3 * * 1-5"     # 8:30 AM IST (subah ka hissa)
+    - cron: "0 6 * * 1-5"     # 11:30 AM IST (dopahar, pehli job ke baad)
   workflow_dispatch:
     inputs:
       test_mode:
         description: "Test email bhejo"
         type: boolean
         default: true
+concurrency:
+  group: fib-${{ inputs.test_mode && 'test' || 'live' }}
+  cancel-in-progress: false
 jobs:
   scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
