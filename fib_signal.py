@@ -113,7 +113,7 @@ def scan(syms, test):
     return scanned, found
 
 
-def alert(signals, scanned):
+def alert(signals, scanned, demo=False):
     now = datetime.now(IST)
     lines = [f"{r['side']} {s}  (candle {r['candle']:%H:%M})\n"
              f"  Price: {r['price']:.2f} | Fib level: {r['level']:.2f}\n"
@@ -121,11 +121,18 @@ def alert(signals, scanned):
              for s, r in sorted(signals, key=lambda x: -x[1]["rr"])]
     body = "\n".join(lines) or "Abhi koi setup nahi mila."
     body += f"\n\nScanned: {scanned} stocks, 15m. Data late ho sakta hai, price check karein. Financial advice nahi."
-    send_email(f"Intraday Fib {now:%d-%b %H:%M}: {len(signals)} signal", body)
+    if demo:
+        body = "*** DEMO - yeh naqli data hai, koi trade mat lijiye ***\n\n" + body
+    send_email(("DEMO - " if demo else "") + f"Intraday Fib {now:%d-%b %H:%M}: {len(signals)} signal", body)
     print("Email bhej diya.")
 
 
 def main():
+    if os.environ.get("DEMO_MODE") == "true":
+        fake = {"side": "BUY", "price": 1012.0, "level": 1007.7, "stop": 1001.0,
+                "target": 1032.0, "rr": 1.8, "candle": datetime.now(IST)}
+        alert([("DEMOSTOCK", fake)], 50, demo=True)
+        return
     syms = symbols()
     if os.environ.get("TEST_MODE") == "true":
         scanned, found = scan(syms, True)

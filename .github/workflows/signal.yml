@@ -9,8 +9,12 @@ on:
         description: "Test email bhejo"
         type: boolean
         default: true
+      demo_mode:
+        description: "Naqli demo signal email bhejo"
+        type: boolean
+        default: false
 concurrency:
-  group: fib-${{ inputs.test_mode && 'test' || 'live' }}
+  group: fib-${{ (inputs.test_mode || inputs.demo_mode) && 'test' || 'live' }}
   cancel-in-progress: false
 jobs:
   scan:
@@ -28,3 +32,4 @@ jobs:
           EMAIL_APP_PASSWORD: ${{ secrets.EMAIL_APP_PASSWORD }}
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
           TEST_MODE: ${{ inputs.test_mode }}
+          DEMO_MODE: ${{ inputs.demo_mode }}
