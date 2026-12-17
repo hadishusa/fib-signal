@@ -101,7 +101,7 @@ def scan(syms, test):
             if df.empty:
                 continue
             closed = df.index[-1] + timedelta(minutes=15)
-            if not test and now - closed > timedelta(minutes=14):  # purana data
+            if not test and now - closed > timedelta(minutes=20):  # purana data
                 continue
             scanned += 1
             r = analyse(df)
@@ -149,10 +149,11 @@ def main():
     at = lambda h, m: datetime.combine(today, time(h, m), IST)
     # ek job lagbhag 3h15m chalti hai, taaki dono jobs milkar poora din cover karein
     end = min(at(15, 5), max(start, at(9, 15)) + timedelta(minutes=195))
-    sent, ever_fresh, errors = set(), False, 0
+    sent, ever_fresh, errors, tries = set(), False, 0, 0
     while datetime.now(IST) < end:
         now = datetime.now(IST)
         if now >= at(9, 31):
+            tries += 1
             try:
                 scanned, found = scan(syms, False)
                 new = [(s, r) for s, r in found if (s, r["side"]) not in sent]
@@ -164,7 +165,7 @@ def main():
             except Exception as e:
                 errors += 1
                 print("Scan error:", e, flush=True)
-            if not ever_fresh and now >= at(10, 15):
+            if not ever_fresh and tries >= 3 and now >= at(10, 15):
                 sys.exit("Aaj fresh data nahi mila (holiday ya data problem)")
         # agli candle close hone ke 1 minute baad
         now = datetime.now(IST)
